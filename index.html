@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smith-Waterman CUDA — Interactive Demo &amp; RTX 3050 Benchmarks</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --card2: #f1f5f9; --border: #cbd5e1;
+      --text: #0f172a; --muted: #475569; --primary: #2563eb; --primary-fg: #ffffff;
+      --sec: #e2e8f0; --p1: #d97706; --p2: #7c3aed; --left: #0284c7;
+      --ok: #059669; --err: #dc2626;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #070d1a; --card: #0f172a; --card2: #162033; --border: #26354d;
+        --text: #f1f5f9; --muted: #94a3b8; --primary: #3b82f6; --primary-fg: #ffffff;
+        --sec: #1e293b; --p1: #f59e0b; --p2: #a78bfa; --left: #38bdf8;
+        --ok: #10b981; --err: #f87171;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+    .shell { max-width: 1180px; margin: 0 auto; padding: 18px 20px 40px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    h1 { margin: 0; font-size: 1.4rem; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 0.98rem; font-weight: 650; }
+    .sub { margin: 3px 0 0; font-size: 0.84rem; color: var(--muted); }
+    .mono { font-family: var(--mono); }
+    .head-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill-link {
+      text-decoration: none; color: var(--text); background: var(--card); border: 1px solid var(--border);
+      padding: 6px 11px; border-radius: 8px; font-size: 0.78rem; font-weight: 600;
+    }
+    .pill-link:hover { border-color: var(--primary); color: var(--primary); }
+    .gpu-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 0.76rem; font-family: var(--mono); background: var(--card); border: 1px solid var(--border); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(16,185,129,0.2); }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; padding: 14px 0 12px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+    .tab { cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--muted); padding: 8px 15px; border-radius: 9px; font-size: 0.84rem; font-weight: 600; white-space: nowrap; }
+    .tab.active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    .panel { display: none; flex-direction: column; gap: 16px; }
+    .panel.active { display: flex; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    .field { display: flex; flex-direction: column; gap: 5px; font-size: 0.78rem; color: var(--muted); }
+    input[type="text"], input[type="number"], select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-family: var(--mono); font-size: 0.84rem; }
+    button.btn { cursor: pointer; border-radius: 8px; padding: 8px 13px; font-size: 0.82rem; font-weight: 600; border: 1px solid var(--border); background: var(--sec); color: var(--text); }
+    button.btn:hover { opacity: 0.9; }
+    button.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    button.btn:disabled { opacity: 0.55; cursor: wait; }
+    .grid2 { display: grid; grid-template-columns: 1.32fr 1fr; gap: 16px; }
+    .grid-kpi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 920px) { .grid2 { grid-template-columns: 1fr; } .grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .kpi-label { font-size: 0.76rem; color: var(--muted); }
+    .kpi-val { font-size: 1.38rem; font-weight: 700; font-family: var(--mono); margin-top: 4px; }
+    .kpi-sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+    .ok { color: var(--ok); } .err { color: var(--err); } .pri { color: var(--primary); }
+    .table-wrap { overflow-x: auto; padding-top: 6px; }
+    .grid-box { position: relative; display: inline-block; user-select: none; }
+    table.dp { border-collapse: collapse; table-layout: fixed; }
+    table.dp th, table.dp td { width: 44px; height: 44px; text-align: center; padding: 2px; }
+    table.dp th { font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
+    .cell-btn { width: 100%; height: 100%; padding: 0; border-radius: 7px; border: 1px solid var(--border); background: var(--card2); color: var(--text); font-family: var(--mono); font-size: 0.8rem; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+    .tid { font-size: 0.65rem; color: var(--primary); font-weight: 700; line-height: 1; }
+    .dep-svg { position: absolute; inset: 0; pointer-events: none; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.76rem; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+    .sw { width: 11px; height: 11px; border-radius: 3px; border: 2px solid transparent; display: inline-block; vertical-align: -1px; margin-right: 5px; }
+    .calc-line { display: flex; justify-content: space-between; padding: 6px 9px; border-radius: 6px; font-family: var(--mono); font-size: 0.78rem; }
+    .buf-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; overflow-x: auto; }
+    .buf-lbl { width: 54px; font-family: var(--mono); font-size: 0.73rem; flex-shrink: 0; }
+    .buf-cells { display: flex; gap: 4px; }
+    .buf-cell { width: 26px; height: 26px; border-radius: 5px; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 0.74rem; flex-shrink: 0; }
+    table.data { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    table.data th, table.data td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    table.data th { color: var(--muted); font-weight: 600; font-size: 0.75rem; }
+    table.data td.num, table.data th.num { text-align: right; font-family: var(--mono); }
+    .bar-track { height: 22px; border-radius: 7px; overflow: hidden; display: flex; background: var(--card2); border: 1px solid var(--border); }
+    .badge-hit { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; background: rgba(16,185,129,0.18); color: var(--ok); }
+    .muted { color: var(--muted); font-size: 0.78rem; }
+    .slider-row { display: flex; align-items: center; gap: 12px; font-size: 0.82rem; margin-top: 8px; }
+    input[type="range"] { flex: 1; accent-color: var(--primary); }
+    footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 0.78rem; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div>
+        <h1>Smith-Waterman DNA Alignment on CUDA</h1>
+        <p class="sub">BMSIT&amp;M BCS702 CCA 1 &middot; Abhinav Ashish (<span class="mono">1BY23CS043</span>) &middot; Block-per-Strand + Anti-Diagonal Wavefront</p>
+      </div>
+      <div class="head-right">
+        <a class="pill-link" href="./Smith_Waterman_CUDA_CCA1_Report.pdf" target="_blank">Report PDF</a>
+        <a class="pill-link" href="./smith_waterman_cuda.cu" target="_blank">CUDA Source (.cu)</a>
+        <div class="gpu-pill">
+          <span class="dot" id="gpu-dot"></span>
+          <span id="gpu-status">RTX 3050 Benchmarks Ready</span>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="wf">1. Anti-Diagonal Wavefront Visualizer</button>
+      <button class="tab" data-tab="live">2. DNA Database Search Demo</button>
+      <button class="tab" data-tab="bench">3. Measured RTX 3050 Benchmarks</button>
+    </nav>
+
+    <!-- TAB 1: WAVEFRONT VISUALIZER -->
+    <section id="tab-wf" class="panel active">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <label class="field">Query DNA (max 14)
+              <input id="in-query" type="text" value="GGTTGACTA" maxlength="14" style="width:155px; text-transform:uppercase;" />
+            </label>
+            <label class="field">Target DNA (max 14)
+              <input id="in-target" type="text" value="TGTTACGG" maxlength="14" style="width:155px; text-transform:uppercase;" />
+            </label>
+            <label class="field">Match
+              <input id="in-match" type="number" value="3" style="width:62px;" />
+            </label>
+            <label class="field">Mismatch
+              <input id="in-mismatch" type="number" value="-3" style="width:68px;" />
+            </label>
+            <label class="field">Gap
+              <input id="in-gap" type="number" value="-2" style="width:62px;" />
+            </label>
+            <button id="btn-apply" class="btn primary">Align &amp; Trace</button>
+          </div>
+          <div class="row">
+            <button id="btn-play" class="btn primary">Play</button>
+            <button id="btn-prev" class="btn">&larr; Prev k</button>
+            <button id="btn-next" class="btn">Next k &rarr;</button>
+            <button id="btn-reset" class="btn">Reset</button>
+          </div>
+        </div>
+        <div class="slider-row">
+          <span class="mono muted">Anti-diagonal k = i + j</span>
+          <input id="slider-k" type="range" min="2" max="17" value="7" />
+          <strong id="k-label" class="mono" style="min-width:88px; text-align:right;">k = 7 / 17</strong>
+          <label style="font-size:0.78rem; cursor:pointer; display:flex; align-items:center; gap:5px; white-space:nowrap;">
+            <input id="toggle-tb" type="checkbox" style="accent-color:var(--ok);" /> Traceback
+          </label>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            <h2>DP Scoring Matrix H[i][j]</h2>
+            <span class="muted mono">Best: <strong id="wf-best" class="ok">0</strong> &middot; Active Threads: <strong id="wf-threads" class="pri">1</strong></span>
+          </div>
+          <div class="table-wrap">
+            <div id="grid-box" class="grid-box">
+              <table id="dp-table" class="dp"></table>
+              <svg id="dep-svg" class="dep-svg" width="0" height="0">
+                <defs>
+                  <marker id="arr-diag" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="var(--p2)" /></marker>
+                  <marker id="arr-up" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="var(--p1)" /></marker>
+                  <marker id="arr-left" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="var(--left)" /></marker>
+                </defs>
+              </svg>
+            </div>
+          </div>
+          <div class="legend">
+            <span><span class="sw" style="border-color:var(--primary); background:rgba(37,99,235,0.22);"></span>curr (k, parallel)</span>
+            <span><span class="sw" style="border-color:var(--p1); background:rgba(217,119,6,0.2);"></span>prev1 (k-1: up &amp; left)</span>
+            <span><span class="sw" style="border-color:var(--p2); background:rgba(124,58,237,0.2);"></span>prev2 (k-2: diag)</span>
+            <span><span class="sw" style="border-color:var(--ok); background:rgba(16,185,129,0.24);"></span>Optimal traceback</span>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <h2>Thread Recurrence Inspector</h2>
+              <span id="tid-badge" class="mono muted" style="font-size:0.75rem;">tid = 0</span>
+            </div>
+            <div id="cell-calc" style="display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <h2>3 Rolling Shared-Memory Buffers</h2>
+              <span class="muted mono">O(m) space</span>
+            </div>
+            <div id="buffers-view"></div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <h2>Active Threads per Wavefront</h2>
+              <span class="muted">Click bar to jump</span>
+            </div>
+            <svg id="util-chart" viewBox="0 0 360 112" style="width:100%; height:auto;"></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+        <div>
+          <h2>Optimal Local Alignment</h2>
+          <p class="muted" id="align-desc" style="margin:3px 0 0;">Click Traceback or press Play to watch the sweep complete.</p>
+        </div>
+        <div id="align-out" class="mono" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 16px; letter-spacing:0.14em; font-size:0.9rem;"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: DUAL-MODE DATABASE SEARCH (LOCAL RTX 3050 OR BROWSER JS DEMO) -->
+    <section id="tab-live" class="panel">
+      <div class="card">
+        <h2 id="search-title">Interactive DNA Database Search</h2>
+        <p class="muted" id="search-desc" style="margin:4px 0 12px;">
+          Static showcase mode runs a real Smith-Waterman database search directly in your browser (with one realistic mutated target DNA match planted inside the DB) and compares it against the measured <strong>NVIDIA RTX 3050</strong> CUDA result (up to <strong>50.14 GCUPS</strong>, <strong>1,000,000 strands in 226.4 ms</strong>). Run <span class="mono">python demo_server.py</span> locally to execute on the GPU backend.
+        </p>
+        <div class="row">
+          <label class="field">Database Size (Strands N)
+            <select id="live-n-strands">
+              <option value="500">500 strands (browser JS)</option>
+              <option value="1000" selected>1,000 strands (browser JS)</option>
+              <option value="2000">2,000 strands (browser JS)</option>
+            </select>
+          </label>
+          <label class="field">Query Length (m)
+            <select id="live-m">
+              <option value="64" selected>64 bp</option>
+              <option value="128">128 bp</option>
+            </select>
+          </label>
+          <label class="field">Strand Length (n)
+            <select id="live-n">
+              <option value="128" selected>128 bp</option>
+              <option value="256">256 bp</option>
+            </select>
+          </label>
+          <label class="field">Optional Custom Query (A,C,G,T)
+            <input id="live-custom-q" type="text" placeholder="Leave blank for random" style="width:210px; text-transform:uppercase;" />
+          </label>
+          <button id="btn-run-gpu" class="btn primary" style="padding:9px 18px;">Run Search Demo</button>
+        </div>
+        <div id="live-error" class="err mono" style="margin-top:8px; font-size:0.8rem;"></div>
+      </div>
+
+      <div class="grid-kpi">
+        <div class="kpi"><div class="kpi-label" id="kpi1-lbl">Search Time</div><div id="kpi-total" class="kpi-val pri">&mdash;</div><div id="kpi-kern-sub" class="kpi-sub">&mdash;</div></div>
+        <div class="kpi"><div class="kpi-label">Throughput</div><div id="kpi-gcups" class="kpi-val ok">&mdash;</div><div id="kpi-cells" class="kpi-sub">Total DP cells: &mdash;</div></div>
+        <div class="kpi"><div class="kpi-label" id="kpi3-lbl">RTX 3050 Comparison</div><div id="kpi-speedup" class="kpi-val">&mdash;</div><div id="kpi-cpu-sub" class="kpi-sub">&mdash;</div></div>
+        <div class="kpi"><div class="kpi-label">Verification</div><div id="kpi-verify" class="kpi-val ok">&mdash;</div><div id="kpi-smem" class="kpi-sub">&mdash;</div></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          <h2 id="breakdown-title">Execution Breakdown</h2>
+          <span id="breakdown-label" class="muted mono">Click "Run Search Demo" above to execute</span>
+        </div>
+        <div id="live-bar" class="bar-track"></div>
+        <div id="live-bar-legend" class="legend" style="margin-top:8px; padding-top:8px;"></div>
+      </div>
+
+      <div class="card table-wrap">
+        <h2 style="margin-bottom:8px;">Top-5 Best Matching DNA Strands</h2>
+        <table class="data">
+          <thead>
+            <tr><th>Rank</th><th class="num">Strand ID</th><th class="num">Score</th><th>Tag</th><th>DNA Snippet (first 72 bases)</th></tr>
+          </thead>
+          <tbody id="top-hits-body">
+            <tr><td colspan="5" class="muted">Click "Run Search Demo" to search the synthetic DNA database.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: MEASURED BENCHMARKS -->
+    <section id="tab-bench" class="panel">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <div>
+            <h2>Measured RTX 3050 Throughput (GCUPS — Higher is Better)</h2>
+            <p class="muted" style="margin:2px 0 0;">Median of 5 steady-state CUDA-event-timed passes on <span class="mono">NVIDIA GeForce RTX 3050 Laptop GPU</span> (<span class="mono">sm_86</span>, 16 SMs, CUDA 12.9)</p>
+          </div>
+          <span class="badge-hit" style="align-self:center;">257/257 Pairwise + 500/500 Batch Verified</span>
+        </div>
+        <svg id="bench-svg" viewBox="0 0 820 260" style="width:100%; height:auto;"></svg>
+      </div>
+
+      <div class="card table-wrap">
+        <h2 style="margin-bottom:8px;">Detailed Measured Performance Table</h2>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Config (m &times; n, N, B)</th>
+              <th class="num">H2D (ms)</th>
+              <th class="num">Kernel (ms)</th>
+              <th class="num">D2H (ms)</th>
+              <th class="num">Total (ms)</th>
+              <th class="num">Kernel GCUPS</th>
+              <th class="num">PyCPU Est. (s)</th>
+              <th class="num">Speedup (Kern / Total)</th>
+            </tr>
+          </thead>
+          <tbody id="bench-tbody"></tbody>
+        </table>
+        <p class="muted" style="margin:12px 0 0;">
+          <strong>Fairness Note:</strong> Speedups above compare against a <em>single-core interpreted Python CPU baseline</em> (~3.0–3.2 MCUPS on AMD Ryzen 5 5600H). For an apples-to-apples comparison against optimized C++ (<span class="mono">-O3</span>), compile <span class="mono">smith_waterman_cuda.cu</span> with <span class="mono">nvcc</span> or compare raw throughput in <span class="mono">GCUPS</span>.
+        </p>
+      </div>
+    </section>
+
+    <footer>
+      <span>BMS Institute of Technology and Management &middot; Parallel Computing (BCS702) CCA 1 &middot; Guided by Dr. Mohammed Khurram J</span>
+      <span><a class="pill-link" href="./Smith_Waterman_CUDA_CCA1_Report.pdf" target="_blank">Download Report PDF</a></span>
+    </footer>
+  </div>
+
+  <script>
+    const EMBEDDED_BENCHMARKS = {
+      gpu: "NVIDIA GeForce RTX 3050 Laptop GPU",
+      compute_capability: "sm_86",
+      sm_count: 16,
+      cuda_runtime: "12.9",
+      benchmarks: [
+        { m: 64, n: 128, num_strands: 50000, block_size: 64, gpu_h2d_ms: 1.969, gpu_kernel_ms: 13.467, gpu_d2h_ms: 0.378, gpu_total_ms: 15.822, gpu_kern_gcups: 30.41, gpu_total_gcups: 25.89, cpu_est_total_ms: 132757.87, kern_speedup_vs_pycpu: 9857.7, total_speedup_vs_pycpu: 8390.8 },
+        { m: 128, n: 256, num_strands: 50000, block_size: 128, gpu_h2d_ms: 3.432, gpu_kernel_ms: 45.044, gpu_d2h_ms: 0.401, gpu_total_ms: 48.841, gpu_kern_gcups: 36.37, gpu_total_gcups: 33.55, cpu_est_total_ms: 517578.3, kern_speedup_vs_pycpu: 11490.5, total_speedup_vs_pycpu: 10597.3 },
+        { m: 128, n: 256, num_strands: 100000, block_size: 128, gpu_h2d_ms: 6.147, gpu_kernel_ms: 65.359, gpu_d2h_ms: 0.408, gpu_total_ms: 71.934, gpu_kern_gcups: 50.14, gpu_total_gcups: 45.55, cpu_est_total_ms: 1037931.4, kern_speedup_vs_pycpu: 15880.4, total_speedup_vs_pycpu: 14429.0 },
+        { m: 64, n: 128, num_strands: 1000000, block_size: 64, gpu_h2d_ms: 28.995, gpu_kernel_ms: 195.096, gpu_d2h_ms: 2.381, gpu_total_ms: 226.395, gpu_kern_gcups: 41.99, gpu_total_gcups: 36.18, cpu_est_total_ms: 2556416.0, kern_speedup_vs_pycpu: 13103.3, total_speedup_vs_pycpu: 11291.8 },
+        { m: 256, n: 512, num_strands: 20000, block_size: 256, gpu_h2d_ms: 2.749, gpu_kernel_ms: 73.405, gpu_d2h_ms: 0.329, gpu_total_ms: 76.528, gpu_kern_gcups: 35.71, gpu_total_gcups: 34.25, cpu_est_total_ms: 866126.16, kern_speedup_vs_pycpu: 11799.3, total_speedup_vs_pycpu: 11317.7 }
+      ]
+    };
+
+    let liveBackend = false;
+
+    // ---- TABS ----
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "wf") requestAnimationFrame(drawArrows);
+      });
+    });
+
+    // ---- AUTO-DETECT LOCAL GPU SERVER VS STATIC HOST ----
+    fetch("/api/health").then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(h => {
+      liveBackend = true;
+      document.getElementById("gpu-status").textContent = `LIVE: ${h.gpu} \u00b7 ${h.sm_count} SMs \u00b7 ${h.compute_capability}`;
+      document.getElementById("search-title").textContent = "Run Real DNA Database Search on Local RTX 3050 GPU";
+      document.getElementById("search-desc").textContent = "Connected to demo_server.py! Executes the real CUDA C++ wavefront kernel on your RTX 3050 GPU via CuPy NVRTC.";
+      document.getElementById("btn-run-gpu").textContent = "Run Live on RTX 3050";
+      document.getElementById("live-n-strands").innerHTML = `
+        <option value="50000">50,000 strands</option>
+        <option value="100000" selected>100,000 strands</option>
+        <option value="250000">250,000 strands</option>
+        <option value="1000000">1,000,000 strands</option>`;
+      document.getElementById("live-m").innerHTML = `<option value="64">64 bp</option><option value="128" selected>128 bp</option><option value="256">256 bp</option>`;
+      document.getElementById("live-n").innerHTML = `<option value="128">128 bp</option><option value="256" selected>256 bp</option><option value="512">512 bp</option>`;
+    }).catch(() => {
+      document.getElementById("gpu-status").textContent = "Hosted Showcase \u00b7 RTX 3050 Data Loaded";
+    });
+
+    // ---- TAB 1: DYNAMIC WAVEFRONT VISUALIZER ----
+    let Q = "GGTTGACTA", T = "TGTTACGG", MATCH = 3, MISMATCH = -3, GAP = -2;
+    let M = 0, N = 0, MIN_K = 2, MAX_K = 2, H = [], tbSet = new Set();
+    let bestGlobal = 0, bestPos = [0, 0], alignedQ = "", alignedT = "";
+    let currentK = 7, selectedCell = null, timer = null;
+    const diagBounds = k => [Math.max(1, k - N), Math.min(M, k - 1)];
+
+    function computeDP() {
+      M = Q.length; N = T.length; MIN_K = 2; MAX_K = M + N;
+      H = Array.from({ length: M + 1 }, () => Array(N + 1).fill(0));
+      bestGlobal = 0; bestPos = [0, 0];
+      for (let i = 1; i <= M; i++) {
+        for (let j = 1; j <= N; j++) {
+          const sub = Q[i - 1] === T[j - 1] ? MATCH : MISMATCH;
+          const v = Math.max(0, H[i - 1][j - 1] + sub, H[i - 1][j] + GAP, H[i][j - 1] + GAP);
+          H[i][j] = v;
+          if (v > bestGlobal) { bestGlobal = v; bestPos = [i, j]; }
+        }
+      }
+      tbSet = new Set();
+      let aq = [], at = [], i = bestPos[0], j = bestPos[1];
+      tbSet.add(`${i},${j}`);
+      while (i > 0 && j > 0 && H[i][j] > 0) {
+        const sub = Q[i - 1] === T[j - 1] ? MATCH : MISMATCH;
+        if (H[i][j] === H[i - 1][j - 1] + sub) { aq.push(Q[i - 1]); at.push(T[j - 1]); i--; j--; }
+        else if (H[i][j] === H[i - 1][j] + GAP) { aq.push(Q[i - 1]); at.push("-"); i--; }
+        else { aq.push("-"); at.push(T[j - 1]); j--; }
+        tbSet.add(`${i},${j}`);
+      }
+      alignedQ = aq.reverse().join("") || "(no match)";
+      alignedT = at.reverse().join("") || "(no match)";
+      const mid = alignedQ === "(no match)" ? "" : [...alignedQ].map((c, k) => c === alignedT[k] ? "|" : (c === "-" || alignedT[k] === "-" ? " " : ".")).join("");
+      document.getElementById("align-out").innerHTML = `<div>Q: ${alignedQ}</div><div class="ok">&nbsp;&nbsp; ${mid.replace(/ /g, "&nbsp;")}</div><div>T: ${alignedT}</div>`;
+      document.getElementById("align-desc").textContent = `Max score ${bestGlobal} at (${bestPos[0]}, ${bestPos[1]}). Stops at zero-score cell (${i}, ${j}).`;
+      const sl = document.getElementById("slider-k");
+      sl.min = MIN_K; sl.max = MAX_K;
+      currentK = Math.min(MAX_K, Math.max(MIN_K, currentK));
+      sl.value = currentK; selectedCell = null;
+      buildTable(); renderWF();
+    }
+
+    function buildTable() {
+      const table = document.getElementById("dp-table");
+      table.innerHTML = "";
+      const thead = document.createElement("thead"), hr = document.createElement("tr");
+      hr.innerHTML = `<th>i\\j</th>` + Array.from({ length: N + 1 }, (_, j) =>
+        `<th style="border-bottom:1px solid var(--border);">${j === 0 ? "-" : T[j - 1]}<div style="opacity:0.55;font-size:0.65rem;">${j}</div></th>`
+      ).join("");
+      thead.appendChild(hr); table.appendChild(thead);
+      const tbody = document.createElement("tbody");
+      for (let i = 0; i <= M; i++) {
+        const tr = document.createElement("tr"), rh = document.createElement("th");
+        rh.style.borderRight = "1px solid var(--border)";
+        rh.innerHTML = `${i === 0 ? "-" : Q[i - 1]} <span style="opacity:0.55;font-size:0.65rem;">${i}</span>`;
+        tr.appendChild(rh);
+        for (let j = 0; j <= N; j++) {
+          const td = document.createElement("td"), btn = document.createElement("button");
+          btn.type = "button"; btn.id = `cell-${i}-${j}`; btn.className = "cell-btn";
+          btn.addEventListener("click", () => { if (i >= 1 && j >= 1) { currentK = i + j; selectedCell = [i, j]; document.getElementById("slider-k").value = currentK; renderWF(); } });
+          td.appendChild(btn); tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+    }
+
+    function ensureSelected() {
+      const [a, b] = diagBounds(currentK);
+      if (selectedCell && selectedCell[0] + selectedCell[1] === currentK && selectedCell[0] >= a && selectedCell[0] <= b) return;
+      let best = [a, currentK - a], bv = -1;
+      for (let i = a; i <= b; i++) { const j = currentK - i; if (H[i][j] > bv) { bv = H[i][j]; best = [i, j]; } }
+      selectedCell = best;
+    }
+
+    function drawArrows() {
+      if (!selectedCell) return;
+      const box = document.getElementById("grid-box"), svg = document.getElementById("dep-svg");
+      const rect = box.getBoundingClientRect(); if (rect.width === 0) return;
+      svg.setAttribute("width", box.scrollWidth); svg.setAttribute("height", box.scrollHeight);
+      svg.querySelectorAll("line").forEach(l => l.remove());
+      const [ci, cj] = selectedCell, dstEl = document.getElementById(`cell-${ci}-${cj}`); if (!dstEl) return;
+      const ctr = el => { const r = el.getBoundingClientRect(); return { x: r.left - rect.left + r.width / 2, y: r.top - rect.top + r.height / 2 }; };
+      const dst = ctr(dstEl);
+      [{ i: ci - 1, j: cj - 1, c: "var(--p2)", m: "url(#arr-diag)" }, { i: ci - 1, j: cj, c: "var(--p1)", m: "url(#arr-up)" }, { i: ci, j: cj - 1, c: "var(--left)", m: "url(#arr-left)" }].forEach(d => {
+        const srcEl = document.getElementById(`cell-${d.i}-${d.j}`); if (!srcEl) return;
+        const src = ctr(srcEl), dx = dst.x - src.x, dy = dst.y - src.y, len = Math.hypot(dx, dy) || 1;
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", src.x + (dx / len) * 12); line.setAttribute("y1", src.y + (dy / len) * 12);
+        line.setAttribute("x2", dst.x - (dx / len) * 16); line.setAttribute("y2", dst.y - (dy / len) * 16);
+        line.setAttribute("stroke", d.c); line.setAttribute("stroke-width", "2.2"); line.setAttribute("marker-end", d.m);
+        svg.appendChild(line);
+      });
+    }
+
+    function renderWF() {
+      ensureSelected();
+      const [a, b] = diagBounds(currentK), showTB = document.getElementById("toggle-tb").checked;
+      let best = 0;
+      for (let i = 0; i <= M; i++) {
+        for (let j = 0; j <= N; j++) {
+          const btn = document.getElementById(`cell-${i}-${j}`);
+          const d = i + j, border = i === 0 || j === 0, done = border || d <= currentK;
+          const isCurr = !border && d === currentK, isP1 = !border && d === currentK - 1, isP2 = !border && d === currentK - 2;
+          const isSel = selectedCell[0] === i && selectedCell[1] === j, isTB = showTB && tbSet.has(`${i},${j}`);
+          if (done && H[i][j] > best) best = H[i][j];
+          btn.style.background = "var(--card2)"; btn.style.borderColor = "var(--border)"; btn.style.borderWidth = "1px"; btn.style.opacity = done ? "1" : "0.28";
+          if (border) { btn.style.background = "transparent"; btn.innerHTML = `0`; }
+          else if (isCurr) { btn.style.background = "rgba(37,99,235,0.22)"; btn.style.borderColor = isSel ? "var(--text)" : "var(--primary)"; btn.style.borderWidth = isSel ? "2.5px" : "2px"; btn.innerHTML = `<strong>${H[i][j]}</strong><span class="tid">t${i - a}</span>`; }
+          else if (isP1) { btn.style.background = "rgba(217,119,6,0.18)"; btn.style.borderColor = "var(--p1)"; btn.innerHTML = `${H[i][j]}`; }
+          else if (isP2) { btn.style.background = "rgba(124,58,237,0.18)"; btn.style.borderColor = "var(--p2)"; btn.innerHTML = `${H[i][j]}`; }
+          else { btn.innerHTML = done ? `${H[i][j]}` : ""; }
+          if (isTB) { btn.style.background = "rgba(16,185,129,0.24)"; btn.style.borderColor = "var(--ok)"; btn.style.borderWidth = "2.5px"; btn.style.opacity = "1"; }
+        }
+      }
+      document.getElementById("k-label").textContent = `k = ${currentK} / ${MAX_K}`;
+      document.getElementById("wf-best").textContent = best;
+      document.getElementById("wf-threads").textContent = b - a + 1;
+      const [si, sj] = selectedCell, q = Q[si - 1], t = T[sj - 1], match = q === t, sub = match ? MATCH : MISMATCH;
+      const dV = H[si - 1][sj - 1] + sub, uV = H[si - 1][sj] + GAP, lV = H[si][sj - 1] + GAP;
+      document.getElementById("tid-badge").textContent = `tid = ${si - a}  (i=${si}, j=${sj})`;
+      document.getElementById("cell-calc").innerHTML = `
+        <div class="muted mono">Q[${si-1}]='${q}' vs T[${sj-1}]='${t}' &rarr; <strong class="${match ? 'ok' : 'err'}">${match ? 'MATCH' : 'MISMATCH'} (${sub >= 0 ? '+' : ''}${sub})</strong></div>
+        <div class="calc-line" style="background:rgba(124,58,237,0.14);"><span>diag = prev2[${si-1}] + (${sub >= 0 ? '+' : ''}${sub})</span><strong>${dV}</strong></div>
+        <div class="calc-line" style="background:rgba(217,119,6,0.14);"><span>up &nbsp;&nbsp;= prev1[${si-1}] + (${GAP})</span><strong>${uV}</strong></div>
+        <div class="calc-line" style="background:rgba(2,132,199,0.14);"><span>left = prev1[${si}] &nbsp; + (${GAP})</span><strong>${lV}</strong></div>
+        <div style="border-top:1px solid var(--border); padding-top:7px; display:flex; justify-content:space-between; font-family:var(--mono); font-size:0.86rem;">
+          <span>curr[${si}] = max(0, ${dV}, ${uV}, ${lV})</span><strong class="pri">${H[si][sj]}</strong>
+        </div>`;
+      const rows = [{ name: "prev2", d: currentK - 2, c: "var(--p2)", bg: "rgba(124,58,237,0.16)" }, { name: "prev1", d: currentK - 1, c: "var(--p1)", bg: "rgba(217,119,6,0.16)" }, { name: "curr", d: currentK, c: "var(--primary)", bg: "rgba(37,99,235,0.18)" }];
+      document.getElementById("buffers-view").innerHTML = rows.map(r => {
+        const cells = Array.from({ length: M + 1 }, (_, i) => {
+          const j = r.d - i, ok = j >= 0 && j <= N;
+          return `<div class="buf-cell" style="border-color:${ok && i>0 && j>0 ? r.c : 'var(--border)'};background:${ok && i>0 && j>0 ? r.bg : 'transparent'};opacity:${ok ? (i===0||j===0 ? 0.55 : 1) : 0.2};font-weight:${ok && i>0 && j>0 ? 700 : 400};">${ok ? H[i][j] : "·"}</div>`;
+        }).join("");
+        return `<div class="buf-row"><div class="buf-lbl"><div style="color:${r.c};font-weight:700;">${r.name}</div><div class="muted">k=${r.d}</div></div><div class="buf-cells">${cells}</div></div>`;
+      }).join("");
+      const svg = document.getElementById("util-chart"), bars = [];
+      for (let k = MIN_K; k <= MAX_K; k++) { const [x, y] = diagBounds(k); bars.push({ k, c: y - x + 1 }); }
+      const maxC = Math.max(...bars.map(x => x.c), 1), w = 360, h = 112, pL = 22, pR = 8, pT = 14, pB = 20, pW = w - pL - pR, pH = h - pT - pB, bw = Math.max(4, pW / bars.length - 3);
+      let out = `<line x1="${pL}" y1="${pT + pH}" x2="${w - pR}" y2="${pT + pH}" stroke="var(--border)"/>`;
+      bars.forEach((br, idx) => {
+        const bh = (br.c / maxC) * pH, x = pL + idx * (pW / bars.length) + 1.5, y = pT + pH - bh, act = br.k === currentK;
+        out += `<g style="cursor:pointer;" data-k="${br.k}"><rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="var(--primary)" opacity="${act ? 1 : (br.k < currentK ? 0.55 : 0.22)}"/>${act ? `<text x="${x+bw/2}" y="${Math.max(11, y-3)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${br.c}</text>` : ""}<text x="${x+bw/2}" y="${h-5}" text-anchor="middle" font-size="10" fill="${act ? 'var(--text)' : 'var(--muted)'}">${bars.length <= 18 && (br.k % 2 === 0 || act) ? br.k : (act ? br.k : "")}</text></g>`;
+      });
+      out += `<text x="4" y="${pT+6}" font-size="10" fill="var(--muted)">${maxC}</text><text x="6" y="${pT+pH}" font-size="10" fill="var(--muted)">0</text>`;
+      svg.innerHTML = out;
+      svg.querySelectorAll("g[data-k]").forEach(g => g.addEventListener("click", () => { currentK = Number(g.dataset.k); selectedCell = null; document.getElementById("slider-k").value = currentK; renderWF(); }));
+      requestAnimationFrame(drawArrows);
+    }
+
+    const stopPlay = () => { if (timer) { clearInterval(timer); timer = null; } document.getElementById("btn-play").textContent = "Play"; };
+    document.getElementById("btn-apply").addEventListener("click", () => {
+      stopPlay();
+      const q = document.getElementById("in-query").value.toUpperCase().replace(/[^ACGT]/g, "");
+      const t = document.getElementById("in-target").value.toUpperCase().replace(/[^ACGT]/g, "");
+      if (q.length < 1 || t.length < 1) return;
+      Q = q; T = t; MATCH = Number(document.getElementById("in-match").value) || 3; MISMATCH = Number(document.getElementById("in-mismatch").value) || -3; GAP = Number(document.getElementById("in-gap").value) || -2;
+      currentK = Math.min(q.length + t.length, 4); document.getElementById("toggle-tb").checked = false; computeDP();
+    });
+    document.getElementById("btn-play").addEventListener("click", () => { if (timer) return stopPlay(); document.getElementById("btn-play").textContent = "Pause"; timer = setInterval(() => { currentK = currentK >= MAX_K ? MIN_K : currentK + 1; selectedCell = null; document.getElementById("slider-k").value = currentK; if (currentK === MAX_K) { document.getElementById("toggle-tb").checked = true; stopPlay(); } renderWF(); }, 850); });
+    document.getElementById("btn-prev").addEventListener("click", () => { stopPlay(); if (currentK > MIN_K) { currentK--; selectedCell = null; document.getElementById("slider-k").value = currentK; renderWF(); } });
+    document.getElementById("btn-next").addEventListener("click", () => { stopPlay(); if (currentK < MAX_K) { currentK++; selectedCell = null; document.getElementById("slider-k").value = currentK; renderWF(); } });
+    document.getElementById("btn-reset").addEventListener("click", () => { stopPlay(); currentK = MIN_K; selectedCell = null; document.getElementById("toggle-tb").checked = false; document.getElementById("slider-k").value = currentK; renderWF(); });
+    document.getElementById("slider-k").addEventListener("input", e => { stopPlay(); currentK = Number(e.target.value); selectedCell = null; renderWF(); });
+    document.getElementById("toggle-tb").addEventListener("change", renderWF);
+    window.addEventListener("resize", () => requestAnimationFrame(drawArrows));
+    computeDP();
+
+    // ---- IN-BROWSER JS SMITH-WATERMAN (FOR STATIC HOSTING) ----
+    function swScoreJS(q, t) {
+      const m = q.length, n = t.length;
+      const prev = new Int32Array(n + 1), curr = new Int32Array(n + 1);
+      let maxS = 0;
+      for (let i = 1; i <= m; i++) {
+        const qi = q.charCodeAt(i - 1);
+        curr[0] = 0;
+        let p = prev, c = curr;
+        for (let j = 1; j <= n; j++) {
+          const sub = qi === t.charCodeAt(j - 1) ? 3 : -3;
+          let v = p[j - 1] + sub;
+          const u = p[j] - 2, l = c[j - 1] - 2;
+          if (u > v) v = u;
+          if (l > v) v = l;
+          if (v < 0) v = 0;
+          c[j] = v;
+          if (v > maxS) maxS = v;
+        }
+        prev.set(curr);
+      }
+      return maxS;
+    }
+
+    function runBrowserSearch() {
+      const bases = "ACGT";
+      const randSeq = len => { let s = ""; for (let i = 0; i < len; i++) s += bases[Math.floor(Math.random() * 4)]; return s; };
+      let custom = document.getElementById("live-custom-q").value.toUpperCase().replace(/[^ACGT]/g, "");
+      const m = custom.length >= 4 ? custom.length : Number(document.getElementById("live-m").value);
+      const n = Number(document.getElementById("live-n").value);
+      const numStrands = Number(document.getElementById("live-n-strands").value);
+      const query = custom.length >= 4 ? custom : randSeq(m);
+
+      const db = new Array(numStrands);
+      for (let i = 0; i < numStrands; i++) db[i] = randSeq(n);
+      const plantedIdx = Math.floor(Math.random() * numStrands);
+      const embedLen = Math.min(m, n);
+      const start = Math.floor(Math.random() * Math.max(1, n - embedLen + 1));
+      const pChars = query.slice(0, embedLen).split("");
+      for (let k = 0; k < Math.max(1, Math.floor(embedLen / 10)); k++) {
+        const pos = Math.floor(Math.random() * embedLen);
+        pChars[pos] = bases[(bases.indexOf(pChars[pos]) + 1 + Math.floor(Math.random() * 3)) % 4];
+      }
+      db[plantedIdx] = db[plantedIdx].slice(0, start) + pChars.join("") + db[plantedIdx].slice(start + embedLen);
+
+      const t0 = performance.now();
+      const scores = new Array(numStrands);
+      for (let i = 0; i < numStrands; i++) scores[i] = { id: i, score: swScoreJS(query, db[i]), planted: i === plantedIdx };
+      const elapsedMs = performance.now() - t0;
+      scores.sort((a, b) => b.score - a.score);
+
+      const totalCells = numStrands * m * n;
+      const mcups = (totalCells / (elapsedMs / 1000)) / 1e6;
+      const rtxPeakGcups = 50.14;
+      const estGpuMs = (totalCells / (rtxPeakGcups * 1e9)) * 1000;
+      const speedupEst = elapsedMs / estGpuMs;
+
+      document.getElementById("kpi1-lbl").textContent = "Browser JS Time (Single-Core)";
+      document.getElementById("kpi-total").textContent = `${elapsedMs.toFixed(1)} ms`;
+      document.getElementById("kpi-kern-sub").textContent = `${numStrands.toLocaleString()} strands × (${m}×${n})`;
+      document.getElementById("kpi-gcups").textContent = `${mcups.toFixed(1)} MCUPS`;
+      document.getElementById("kpi-cells").textContent = `${(totalCells / 1e6).toFixed(2)}M DP cell updates`;
+      document.getElementById("kpi-speedup").textContent = `~${speedupEst.toFixed(0)}× faster`;
+      document.getElementById("kpi-cpu-sub").textContent = `At measured RTX 3050 peak (50.14 GCUPS)`;
+      document.getElementById("kpi-verify").textContent = scores[0].planted ? "Top-1 Hit!" : "Found";
+      document.getElementById("kpi-smem").textContent = `Planted strand #${plantedIdx.toLocaleString()} scored ${scores.find(s => s.planted).score}`;
+
+      document.getElementById("breakdown-title").textContent = "Measured RTX 3050 Compute vs. PCIe Ratio (Reference)";
+      document.getElementById("breakdown-label").textContent = "128×256, N=100,000 • Kernel = 90.9% of 71.93 ms";
+      document.getElementById("live-bar").innerHTML = `<div style="width:8.5%;background:var(--p1);"></div><div style="width:90.9%;background:var(--primary);"></div><div style="width:0.6%;background:var(--ok);"></div>`;
+      document.getElementById("live-bar-legend").innerHTML = `
+        <span><span class="sw" style="background:var(--p1);"></span>H2D Copy: <strong>6.15 ms</strong> (8.5%)</span>
+        <span><span class="sw" style="background:var(--primary);"></span>GPU Wavefront Kernel: <strong>65.36 ms</strong> (90.9%)</span>
+        <span><span class="sw" style="background:var(--ok);"></span>D2H Scores: <strong>0.41 ms</strong> (0.6%)</span>`;
+
+      document.getElementById("top-hits-body").innerHTML = scores.slice(0, 5).map((h, i) => `
+        <tr>
+          <td>#${i + 1}</td><td class="num">${h.id.toLocaleString()}</td><td class="num"><strong>${h.score}</strong></td>
+          <td>${h.planted ? '<span class="badge-hit">Planted Target Match</span>' : '<span class="muted">Random DB Hit</span>'}</td>
+          <td class="mono" style="font-size:0.74rem;">${db[h.id].slice(0, 72)}${db[h.id].length > 72 ? "..." : ""}</td>
+        </tr>`).join("");
+    }
+
+    document.getElementById("btn-run-gpu").addEventListener("click", async () => {
+      const btn = document.getElementById("btn-run-gpu"), errBox = document.getElementById("live-error");
+      errBox.textContent = "";
+      if (!liveBackend) { runBrowserSearch(); return; }
+      btn.disabled = true; btn.textContent = "Running on RTX 3050...";
+      try {
+        const res = await fetch("/api/benchmark", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: document.getElementById("live-custom-q").value, m: Number(document.getElementById("live-m").value), n: Number(document.getElementById("live-n").value), num_strands: Number(document.getElementById("live-n-strands").value), block_size: Math.min(256, Number(document.getElementById("live-m").value)) }),
+        });
+        const d = await res.json(); if (!res.ok || d.error) throw new Error(d.error || "GPU call failed");
+        document.getElementById("kpi1-lbl").textContent = "End-to-End GPU Time";
+        document.getElementById("kpi-total").textContent = `${d.total_ms.toFixed(2)} ms`;
+        document.getElementById("kpi-kern-sub").textContent = `Kernel: ${d.kernel_ms.toFixed(2)} ms (H2D ${d.h2d_ms.toFixed(2)} + D2H ${d.d2h_ms.toFixed(2)})`;
+        document.getElementById("kpi-gcups").textContent = `${d.kern_gcups.toFixed(2)} GCUPS`;
+        document.getElementById("kpi-cells").textContent = `${(d.total_cells / 1e9).toFixed(3)}B DP cell updates`;
+        document.getElementById("kpi3-lbl").textContent = "Speedup vs. Python CPU";
+        document.getElementById("kpi-speedup").textContent = `${d.speedup_total.toLocaleString()}×`;
+        document.getElementById("kpi-cpu-sub").textContent = `Est. PyCPU: ${d.cpu_est_total_s.toLocaleString()} s (${d.cpu_mcups} MCUPS)`;
+        document.getElementById("kpi-verify").textContent = `${d.verified}/${d.verify_total} Match`;
+        document.getElementById("kpi-smem").textContent = `Shared mem / block: ${d.smem_bytes.toLocaleString()} B`;
+        const pH = (d.h2d_ms / d.total_ms) * 100, pK = (d.kernel_ms / d.total_ms) * 100, pD = (d.d2h_ms / d.total_ms) * 100;
+        document.getElementById("breakdown-label").textContent = `${d.num_strands.toLocaleString()} strands × (${d.m}×${d.n}) • Compute = ${pK.toFixed(1)}%`;
+        document.getElementById("live-bar").innerHTML = `<div style="width:${pH}%;background:var(--p1);"></div><div style="width:${pK}%;background:var(--primary);"></div><div style="width:${pD}%;background:var(--ok);"></div>`;
+        document.getElementById("live-bar-legend").innerHTML = `<span><span class="sw" style="background:var(--p1);"></span>H2D: <strong>${d.h2d_ms.toFixed(2)} ms</strong> (${pH.toFixed(1)}%)</span><span><span class="sw" style="background:var(--primary);"></span>Kernel: <strong>${d.kernel_ms.toFixed(2)} ms</strong> (${pK.toFixed(1)}%)</span><span><span class="sw" style="background:var(--ok);"></span>D2H: <strong>${d.d2h_ms.toFixed(2)} ms</strong> (${pD.toFixed(1)}%)</span>`;
+        document.getElementById("top-hits-body").innerHTML = d.top_hits.map((h, i) => `<tr><td>#${i + 1}</td><td class="num">${h.strand_id.toLocaleString()}</td><td class="num"><strong>${h.score}</strong></td><td>${h.is_planted ? '<span class="badge-hit">Planted Target Match</span>' : '<span class="muted">Random DB Hit</span>'}</td><td class="mono" style="font-size:0.74rem;">${h.preview}</td></tr>`).join("");
+      } catch (e) { errBox.textContent = "Error: " + e.message; } finally { btn.disabled = false; btn.textContent = "Run Live on RTX 3050"; }
+    });
+
+    // ---- TAB 3: MEASURED BENCHMARKS (EMBEDDED + OPTIONAL JSON FETCH) ----
+    function renderBenchmarks(data) {
+      const list = data.benchmarks || [];
+      document.getElementById("bench-tbody").innerHTML = list.map(b => `
+        <tr>
+          <td class="mono">${b.m}&times;${b.n}, N=${b.num_strands.toLocaleString()}, B=${b.block_size}</td>
+          <td class="num">${b.gpu_h2d_ms.toFixed(2)}</td><td class="num"><strong>${b.gpu_kernel_ms.toFixed(3)}</strong></td>
+          <td class="num">${b.gpu_d2h_ms.toFixed(2)}</td><td class="num">${b.gpu_total_ms.toFixed(3)}</td>
+          <td class="num ok"><strong>${b.gpu_kern_gcups.toFixed(2)}</strong></td>
+          <td class="num">${(b.cpu_est_total_ms / 1000).toFixed(1)}</td>
+          <td class="num">${Math.round(b.kern_speedup_vs_pycpu).toLocaleString()}&times; / ${Math.round(b.total_speedup_vs_pycpu).toLocaleString()}&times;</td>
+        </tr>`).join("");
+      const svg = document.getElementById("bench-svg"); if (!list.length) return;
+      const w = 820, h = 260, pL = 54, pR = 20, pT = 26, pB = 52, pW = w - pL - pR, pH = h - pT - pB, maxG = Math.max(...list.map(b => b.gpu_kern_gcups)) * 1.18;
+      let out = "";
+      for (let t = 0; t <= 5; t++) { const val = (maxG / 5) * t, y = pT + pH - (val / maxG) * pH; out += `<line x1="${pL}" y1="${y}" x2="${w - pR}" y2="${y}" stroke="var(--border)" stroke-dasharray="${t === 0 ? '' : '4 4'}"/><text x="${pL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${val.toFixed(0)}</text>`; }
+      const slot = pW / list.length, bw = Math.min(48, slot * 0.34);
+      list.forEach((b, i) => {
+        const cx = pL + i * slot + slot / 2, hk = (b.gpu_kern_gcups / maxG) * pH, ht = (b.gpu_total_gcups / maxG) * pH;
+        out += `<rect x="${cx - bw - 3}" y="${pT + pH - hk}" width="${bw}" height="${hk}" rx="5" fill="var(--primary)"/><text x="${cx - bw/2 - 3}" y="${pT + pH - hk - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${b.gpu_kern_gcups.toFixed(1)}</text>`;
+        out += `<rect x="${cx + 3}" y="${pT + pH - ht}" width="${bw}" height="${ht}" rx="5" fill="var(--ok)" opacity="0.88"/><text x="${cx + bw/2 + 3}" y="${pT + pH - ht - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${b.gpu_total_gcups.toFixed(1)}</text>`;
+        out += `<text x="${cx}" y="${pT + pH + 18}" text-anchor="middle" font-size="11" fill="var(--text)">${b.m}×${b.n}</text><text x="${cx}" y="${pT + pH + 34}" text-anchor="middle" font-size="11" fill="var(--muted)">N=${b.num_strands === 1000000 ? '1M' : (b.num_strands/1000).toLocaleString() + 'k'}</text>`;
+      });
+      out += `<rect x="${w - 260}" y="4" width="12" height="12" rx="3" fill="var(--primary)"/><text x="${w - 243}" y="14" font-size="11" fill="var(--muted)">Kernel GCUPS</text><rect x="${w - 140}" y="4" width="12" height="12" rx="3" fill="var(--ok)"/><text x="${w - 123}" y="14" font-size="11" fill="var(--muted)">End-to-End GCUPS</text>`;
+      svg.innerHTML = out;
+    }
+
+    renderBenchmarks(EMBEDDED_BENCHMARKS);
+    fetch("./benchmark_results.json").then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(renderBenchmarks).catch(() => {});
+  </script>
+</body>
+</html>

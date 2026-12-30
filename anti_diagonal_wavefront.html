@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smith-Waterman CUDA Anti-Diagonal Wavefront Visualizer</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --sec: #e2e8f0;
+      --c-prev1: #d97706;
+      --c-prev2: #7c3aed;
+      --c-left: #0284c7;
+      --success: #059669;
+      --error: #dc2626;
+      --cell-bg: #f1f5f9;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --card: #111827;
+        --border: #334155;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --primary: #60a5fa;
+        --primary-fg: #0b1120;
+        --sec: #1e293b;
+        --c-prev1: #fbbf24;
+        --c-prev2: #a78bfa;
+        --c-left: #38bdf8;
+        --success: #34d399;
+        --error: #f87171;
+        --cell-bg: #0f172a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      line-height: 1.45;
+    }
+    .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 0.95rem; font-weight: 600; }
+    .sub { margin: 4px 0 0; font-size: 0.85rem; color: var(--muted); }
+    .mono { font-family: var(--mono); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      padding: 6px 10px; border-radius: 8px; font-size: 0.8rem; font-family: var(--mono);
+      background: var(--card); border: 1px solid var(--border);
+    }
+    .controls { display: flex; flex-direction: column; gap: 12px; }
+    .btn-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      cursor: pointer; border-radius: 8px; padding: 7px 12px; font-size: 0.8rem; font-weight: 600;
+      border: 1px solid var(--border); background: var(--sec); color: var(--text);
+    }
+    button:hover { opacity: 0.9; }
+    button.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    .slider-row { display: flex; align-items: center; gap: 12px; font-size: 0.82rem; }
+    input[type="range"] { flex: 1; accent-color: var(--primary); }
+    .layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .table-wrap { overflow-x: auto; padding-top: 6px; }
+    .grid-box { position: relative; display: inline-block; user-select: none; }
+    table { border-collapse: collapse; table-layout: fixed; }
+    th, td { width: 46px; height: 46px; text-align: center; padding: 2px; }
+    th { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
+    .cell-btn {
+      width: 100%; height: 100%; padding: 0; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--cell-bg); color: var(--text); font-family: var(--mono); font-size: 0.82rem;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: transform 0.1s ease;
+    }
+    .cell-btn:hover { transform: scale(1.06); }
+    .tid { font-size: 0.68rem; color: var(--primary); line-height: 1; margin-top: 1px; font-weight: 700; }
+    .dep-svg { position: absolute; inset: 0; pointer-events: none; }
+    .legend {
+      display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.78rem; color: var(--muted);
+      margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    .leg-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 12px; height: 12px; border-radius: 3px; border: 2px solid transparent; display: inline-block; }
+    .stack { display: flex; flex-direction: column; gap: 16px; }
+    .calc-line {
+      display: flex; justify-content: space-between; padding: 6px 9px; border-radius: 6px;
+      font-family: var(--mono); font-size: 0.78rem;
+    }
+    .buf-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; overflow-x: auto; }
+    .buf-lbl { width: 58px; font-family: var(--mono); font-size: 0.75rem; flex-shrink: 0; }
+    .buf-cells { display: flex; gap: 4px; }
+    .buf-cell {
+      width: 28px; height: 28px; border-radius: 5px; border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--mono); font-size: 0.76rem; flex-shrink: 0;
+    }
+    .summary {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .align-box {
+      font-family: var(--mono); font-size: 0.92rem; letter-spacing: 0.14em;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px;
+    }
+    .green { color: var(--success); }
+    .red { color: var(--error); }
+    .muted { color: var(--muted); font-size: 0.78rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Smith-Waterman CUDA Anti-Diagonal Wavefront</h1>
+        <p class="sub">
+          Query <span class="mono">GGTTGACTA</span> (m=9) vs Target <span class="mono">TGTTACGG</span> (n=8)
+          &middot; Match <span class="mono">+3</span>, Mismatch <span class="mono">-3</span>, Gap <span class="mono">-2</span>
+        </p>
+      </div>
+      <div class="badges">
+        <div class="badge">Best Score: <strong id="best-score" class="green">0</strong></div>
+        <div class="badge">Active Threads: <strong id="active-threads">1</strong> / 8</div>
+      </div>
+    </header>
+
+    <section class="card controls">
+      <div class="btn-row">
+        <div class="btns">
+          <button id="btn-play" class="primary">Play</button>
+          <button id="btn-prev">&larr; Prev k</button>
+          <button id="btn-next">Next k &rarr;</button>
+          <button id="btn-reset">Reset</button>
+        </div>
+        <label style="font-size:0.8rem; cursor:pointer; display:flex; align-items:center; gap:6px;">
+          <input id="toggle-traceback" type="checkbox" style="accent-color:var(--primary);" />
+          Highlight optimal traceback (GTTGAC vs GTT-AC)
+        </label>
+      </div>
+      <div class="slider-row">
+        <span class="mono muted">k = i + j</span>
+        <input id="slider-k" type="range" min="2" max="17" value="7" />
+        <strong id="k-label" class="mono" style="min-width:86px; text-align:right;">k = 7 / 17</strong>
+      </div>
+    </section>
+
+    <div class="layout">
+      <!-- Left: DP Grid -->
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+          <h2>DP Scoring Matrix H[i][j]</h2>
+          <span class="muted">Click any non-border cell to inspect its dependencies</span>
+        </div>
+        <div class="table-wrap">
+          <div id="grid-box" class="grid-box">
+            <table id="dp-table"></table>
+            <svg id="dep-svg" class="dep-svg" width="0" height="0">
+              <defs>
+                <marker id="arr-diag" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 Z" fill="var(--c-prev2)" />
+                </marker>
+                <marker id="arr-up" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 Z" fill="var(--c-prev1)" />
+                </marker>
+                <marker id="arr-left" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 Z" fill="var(--c-left)" />
+                </marker>
+              </defs>
+            </svg>
+          </div>
+        </div>
+        <div class="legend">
+          <span class="leg-item"><span class="swatch" style="border-color:var(--primary); background:rgba(37,99,235,0.2);"></span>curr (diag k, parallel)</span>
+          <span class="leg-item"><span class="swatch" style="border-color:var(--c-prev1); background:rgba(217,119,6,0.2);"></span>prev1 (diag k-1: up &amp; left)</span>
+          <span class="leg-item"><span class="swatch" style="border-color:var(--c-prev2); background:rgba(124,58,237,0.2);"></span>prev2 (diag k-2: diagonal)</span>
+          <span class="leg-item"><span class="swatch" style="border-color:var(--success); background:rgba(5,150,105,0.22);"></span>Optimal traceback</span>
+        </div>
+      </section>
+
+      <!-- Right: Inspector + Buffers + Chart -->
+      <div class="stack">
+        <section class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h2>Thread Recurrence Inspector</h2>
+            <span id="tid-badge" class="badge" style="padding:3px 8px; font-size:0.75rem;">tid = 0</span>
+          </div>
+          <div id="cell-calc" style="display:flex; flex-direction:column; gap:6px;"></div>
+        </section>
+
+        <section class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <h2>Rolling Shared-Memory Buffers</h2>
+            <span class="muted mono">3 &times; (m+1) ints</span>
+          </div>
+          <p class="muted" style="margin:0 0 10px;">
+            After <span class="mono">__syncthreads()</span>, pointers rotate: <span class="mono">prev2 &larr; prev1 &larr; curr</span>.
+            Memory drops from <span class="mono">O(m&middot;n)</span> to <span class="mono">O(m)</span>.
+          </p>
+          <div id="buffers-view"></div>
+        </section>
+
+        <section class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <h2>Parallelism Profile (Threads / Wavefront)</h2>
+            <span class="muted">Click bar to jump</span>
+          </div>
+          <svg id="util-chart" viewBox="0 0 360 120" style="width:100%; height:auto;"></svg>
+          <p class="muted" style="margin:6px 0 0;">
+            Ramp-up (k=2..8) &rarr; peak (k=9..10, 8 threads) &rarr; ramp-down (k=11..17).
+          </p>
+        </section>
+      </div>
+    </div>
+
+    <section class="card summary">
+      <div>
+        <h2>Optimal Local Alignment (Verified by Python Reference)</h2>
+        <p class="muted" style="margin:4px 0 0;">
+          Traceback starts at max cell <span class="mono">(7, 6) = 13</span> and stops at zero-score cell <span class="mono">(1, 1)</span>;
+          aligned region spans <span class="mono">(2, 2) &rarr; (7, 6)</span>.
+        </p>
+      </div>
+      <div class="align-box">
+        <div>Q: GTTGAC</div>
+        <div class="green">&nbsp;&nbsp; ||| ||</div>
+        <div>T: GTT-AC</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const QUERY = "GGTTGACTA", TARGET = "TGTTACGG";
+    const M = QUERY.length, N = TARGET.length;
+    const MATCH = 3, MISMATCH = -3, GAP = -2;
+    const MIN_K = 2, MAX_K = M + N;
+
+    const H = Array.from({ length: M + 1 }, () => Array(N + 1).fill(0));
+    for (let i = 1; i <= M; i++) {
+      for (let j = 1; j <= N; j++) {
+        const sub = QUERY[i - 1] === TARGET[j - 1] ? MATCH : MISMATCH;
+        H[i][j] = Math.max(0, H[i - 1][j - 1] + sub, H[i - 1][j] + GAP, H[i][j - 1] + GAP);
+      }
+    }
+
+    const tracebackSet = new Set(["1,1", "2,2", "3,3", "4,4", "5,4", "6,5", "7,6"]);
+    let currentK = 7, selectedCell = null, timer = null;
+
+    const diagBounds = (k) => [Math.max(1, k - N), Math.min(M, k - 1)];
+
+    function ensureSelected() {
+      const [a, b] = diagBounds(currentK);
+      if (selectedCell && selectedCell[0] + selectedCell[1] === currentK && selectedCell[0] >= a && selectedCell[0] <= b) return;
+      let best = [a, currentK - a], bestVal = -1;
+      for (let i = a; i <= b; i++) {
+        const j = currentK - i;
+        if (H[i][j] > bestVal) { bestVal = H[i][j]; best = [i, j]; }
+      }
+      selectedCell = best;
+    }
+
+    function buildTable() {
+      const table = document.getElementById("dp-table");
+      table.innerHTML = "";
+      const thead = document.createElement("thead");
+      const hr = document.createElement("tr");
+      hr.innerHTML = `<th>i\\j</th>` + Array.from({ length: N + 1 }, (_, j) =>
+        `<th style="border-bottom:1px solid var(--border);">${j === 0 ? "-" : TARGET[j - 1]}<div style="opacity:0.6;font-size:0.68rem;">${j}</div></th>`
+      ).join("");
+      thead.appendChild(hr);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      for (let i = 0; i <= M; i++) {
+        const tr = document.createElement("tr");
+        const rh = document.createElement("th");
+        rh.style.borderRight = "1px solid var(--border)";
+        rh.innerHTML = `${i === 0 ? "-" : QUERY[i - 1]} <span style="opacity:0.6;font-size:0.68rem;">${i}</span>`;
+        tr.appendChild(rh);
+
+        for (let j = 0; j <= N; j++) {
+          const td = document.createElement("td");
+          const btn = document.createElement("button");
+          btn.type = "button"; btn.id = `cell-${i}-${j}`; btn.className = "cell-btn";
+          btn.addEventListener("click", () => {
+            if (i >= 1 && j >= 1) {
+              currentK = i + j; selectedCell = [i, j];
+              document.getElementById("slider-k").value = currentK;
+              render();
+            }
+          });
+          td.appendChild(btn); tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+    }
+
+    function drawArrows() {
+      const box = document.getElementById("grid-box");
+      const svg = document.getElementById("dep-svg");
+      const rect = box.getBoundingClientRect();
+      svg.setAttribute("width", box.scrollWidth);
+      svg.setAttribute("height", box.scrollHeight);
+      svg.querySelectorAll("line").forEach(el => el.remove());
+
+      const [ci, cj] = selectedCell;
+      const dstEl = document.getElementById(`cell-${ci}-${cj}`);
+      if (!dstEl) return;
+      const ctr = (el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left - rect.left + r.width / 2, y: r.top - rect.top + r.height / 2 };
+      };
+      const dst = ctr(dstEl);
+      [
+        { i: ci - 1, j: cj - 1, color: "var(--c-prev2)", marker: "url(#arr-diag)" },
+        { i: ci - 1, j: cj,     color: "var(--c-prev1)", marker: "url(#arr-up)" },
+        { i: ci,     j: cj - 1, color: "var(--c-left)",  marker: "url(#arr-left)" },
+      ].forEach(d => {
+        const srcEl = document.getElementById(`cell-${d.i}-${d.j}`);
+        if (!srcEl) return;
+        const src = ctr(srcEl);
+        const dx = dst.x - src.x, dy = dst.y - src.y, len = Math.hypot(dx, dy) || 1;
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", src.x + (dx / len) * 12);
+        line.setAttribute("y1", src.y + (dy / len) * 12);
+        line.setAttribute("x2", dst.x - (dx / len) * 17);
+        line.setAttribute("y2", dst.y - (dy / len) * 17);
+        line.setAttribute("stroke", d.color);
+        line.setAttribute("stroke-width", "2.4");
+        line.setAttribute("marker-end", d.marker);
+        svg.appendChild(line);
+      });
+    }
+
+    function renderBuffers() {
+      const el = document.getElementById("buffers-view");
+      const rows = [
+        { name: "prev2", diag: currentK - 2, color: "var(--c-prev2)", tint: "rgba(124,58,237,0.16)" },
+        { name: "prev1", diag: currentK - 1, color: "var(--c-prev1)", tint: "rgba(217,119,6,0.16)" },
+        { name: "curr",  diag: currentK,     color: "var(--primary)", tint: "rgba(37,99,235,0.18)" },
+      ];
+      el.innerHTML = rows.map(r => {
+        const cells = Array.from({ length: M + 1 }, (_, i) => {
+          const j = r.diag - i;
+          const ok = j >= 0 && j <= N;
+          const border = ok && i > 0 && j > 0 ? r.color : "var(--border)";
+          const bg = ok && i > 0 && j > 0 ? r.tint : "transparent";
+          const op = ok ? (i === 0 || j === 0 ? "0.55" : "1") : "0.22";
+          return `<div class="buf-cell" style="border-color:${border};background:${bg};opacity:${op};font-weight:${ok && i > 0 && j > 0 ? 700 : 400};">${ok ? H[i][j] : "·"}</div>`;
+        }).join("");
+        return `<div class="buf-row"><div class="buf-lbl"><div style="color:${r.color};font-weight:700;">${r.name}</div><div class="muted">k=${r.diag}</div></div><div class="buf-cells">${cells}</div></div>`;
+      }).join("");
+    }
+
+    function renderChart() {
+      const svg = document.getElementById("util-chart");
+      const bars = [];
+      for (let k = MIN_K; k <= MAX_K; k++) {
+        const [a, b] = diagBounds(k);
+        bars.push({ k, c: b - a + 1 });
+      }
+      const w = 360, h = 120, pL = 22, pR = 8, pT = 14, pB = 22, pW = w - pL - pR, pH = h - pT - pB;
+      const bw = pW / bars.length - 3;
+      let out = `<line x1="${pL}" y1="${pT + pH}" x2="${w - pR}" y2="${pT + pH}" stroke="var(--border)"/>`;
+      bars.forEach((b, idx) => {
+        const bh = (b.c / 8) * pH, x = pL + idx * (bw + 3) + 1.5, y = pT + pH - bh;
+        const active = b.k === currentK;
+        out += `<g style="cursor:pointer;" data-k="${b.k}">
+          <rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="var(--primary)" opacity="${active ? 1 : (b.k < currentK ? 0.55 : 0.22)}"/>
+          <text x="${x + bw / 2}" y="${h - 6}" text-anchor="middle" font-size="11" fill="${active ? 'var(--text)' : 'var(--muted)'}">${b.k % 2 === 0 || active ? b.k : ""}</text>
+          ${active ? `<text x="${x + bw / 2}" y="${Math.max(11, y - 3)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${b.c}</text>` : ""}
+        </g>`;
+      });
+      out += `<text x="5" y="${pT + 6}" font-size="11" fill="var(--muted)">8</text><text x="5" y="${pT + pH}" font-size="11" fill="var(--muted)">0</text>`;
+      svg.innerHTML = out;
+      svg.querySelectorAll("g[data-k]").forEach(g => g.addEventListener("click", () => {
+        currentK = Number(g.dataset.k); selectedCell = null;
+        document.getElementById("slider-k").value = currentK;
+        render();
+      }));
+    }
+
+    function renderInspector() {
+      const [i, j] = selectedCell;
+      const [a] = diagBounds(currentK);
+      const q = QUERY[i - 1], t = TARGET[j - 1], match = q === t;
+      const sub = match ? MATCH : MISMATCH;
+      const dV = H[i - 1][j - 1] + sub, uV = H[i - 1][j] + GAP, lV = H[i][j - 1] + GAP;
+      document.getElementById("tid-badge").textContent = `tid = ${i - a}  (i=${i}, j=${j})`;
+      document.getElementById("cell-calc").innerHTML = `
+        <div class="muted mono">query[${i-1}]='${q}' vs target[${j-1}]='${t}' &rarr; <strong class="${match ? 'green' : 'red'}">${match ? 'MATCH (+3)' : 'MISMATCH (-3)'}</strong></div>
+        <div class="calc-line" style="background:rgba(124,58,237,0.14);"><span>diag = prev2[${i-1}] + (${sub >= 0 ? "+" : ""}${sub})</span><strong>${H[i-1][j-1]} ${sub >= 0 ? "+" : "-"} 3 = ${dV}</strong></div>
+        <div class="calc-line" style="background:rgba(217,119,6,0.14);"><span>up &nbsp;&nbsp;= prev1[${i-1}] + (-2)</span><strong>${H[i-1][j]} - 2 = ${uV}</strong></div>
+        <div class="calc-line" style="background:rgba(2,132,199,0.14);"><span>left = prev1[${i}] &nbsp; + (-2)</span><strong>${H[i][j-1]} - 2 = ${lV}</strong></div>
+        <div style="border-top:1px solid var(--border); padding-top:8px; display:flex; justify-content:space-between; font-family:var(--mono); font-size:0.86rem;">
+          <span>curr[${i}] = max(0, ${dV}, ${uV}, ${lV})</span><strong style="color:var(--primary);">${H[i][j]}</strong>
+        </div>`;
+    }
+
+    function render() {
+      ensureSelected();
+      const [a, b] = diagBounds(currentK);
+      const showTB = document.getElementById("toggle-traceback").checked;
+      let best = 0;
+
+      for (let i = 0; i <= M; i++) {
+        for (let j = 0; j <= N; j++) {
+          const btn = document.getElementById(`cell-${i}-${j}`);
+          const d = i + j, border = i === 0 || j === 0, done = border || d <= currentK;
+          const isCurr = !border && d === currentK, isP1 = !border && d === currentK - 1, isP2 = !border && d === currentK - 2;
+          const isSel = selectedCell[0] === i && selectedCell[1] === j;
+          const isTB = showTB && tracebackSet.has(`${i},${j}`);
+          if (done && H[i][j] > best) best = H[i][j];
+
+          btn.style.background = "var(--cell-bg)"; btn.style.borderColor = "var(--border)";
+          btn.style.borderWidth = "1px"; btn.style.opacity = done ? "1" : "0.28";
+
+          if (border) {
+            btn.style.background = "transparent"; btn.innerHTML = `<span>0</span>`;
+          } else if (isCurr) {
+            btn.style.background = "rgba(37,99,235,0.20)";
+            btn.style.borderColor = isSel ? "var(--text)" : "var(--primary)";
+            btn.style.borderWidth = isSel ? "2.5px" : "2px";
+            btn.innerHTML = `<strong>${H[i][j]}</strong><span class="tid">t${i - a}</span>`;
+          } else if (isP1) {
+            btn.style.background = "rgba(217,119,6,0.18)"; btn.style.borderColor = "var(--c-prev1)";
+            btn.innerHTML = `<span>${H[i][j]}</span>`;
+          } else if (isP2) {
+            btn.style.background = "rgba(124,58,237,0.18)"; btn.style.borderColor = "var(--c-prev2)";
+            btn.innerHTML = `<span>${H[i][j]}</span>`;
+          } else {
+            btn.innerHTML = `<span>${done ? H[i][j] : ""}</span>`;
+          }
+          if (isTB) {
+            btn.style.background = "rgba(5,150,105,0.24)"; btn.style.borderColor = "var(--success)";
+            btn.style.borderWidth = "2.5px"; btn.style.opacity = "1";
+          }
+        }
+      }
+      document.getElementById("k-label").textContent = `k = ${currentK} / ${MAX_K}`;
+      document.getElementById("active-threads").textContent = b - a + 1;
+      document.getElementById("best-score").textContent = best;
+      renderInspector(); renderBuffers(); renderChart();
+      requestAnimationFrame(drawArrows);
+    }
+
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; } document.getElementById("btn-play").textContent = "Play"; };
+    document.getElementById("btn-play").addEventListener("click", () => {
+      if (timer) return stop();
+      document.getElementById("btn-play").textContent = "Pause";
+      timer = setInterval(() => {
+        currentK = currentK >= MAX_K ? MIN_K : currentK + 1;
+        selectedCell = null; document.getElementById("slider-k").value = currentK;
+        if (currentK === MAX_K) { document.getElementById("toggle-traceback").checked = true; stop(); }
+        render();
+      }, 950);
+    });
+    document.getElementById("btn-prev").addEventListener("click", () => { stop(); if (currentK > MIN_K) { currentK--; selectedCell = null; document.getElementById("slider-k").value = currentK; render(); } });
+    document.getElementById("btn-next").addEventListener("click", () => { stop(); if (currentK < MAX_K) { currentK++; selectedCell = null; document.getElementById("slider-k").value = currentK; render(); } });
+    document.getElementById("btn-reset").addEventListener("click", () => { stop(); currentK = MIN_K; selectedCell = null; document.getElementById("toggle-traceback").checked = false; document.getElementById("slider-k").value = currentK; render(); });
+    document.getElementById("slider-k").addEventListener("input", e => { stop(); currentK = Number(e.target.value); selectedCell = null; render(); });
+    document.getElementById("toggle-traceback").addEventListener("change", render);
+    window.addEventListener("resize", () => requestAnimationFrame(drawArrows));
+
+    buildTable(); render();
+  </script>
+</body>
+</html>
+
