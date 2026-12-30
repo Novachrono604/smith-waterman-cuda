@@ -347,7 +347,7 @@ def render_html(toc_pages):
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>BMSIT BCS702 CCA 1 Report — Abhinav Ashish (1BY23CS043)</title>
+<title>BMSIT BCS702 CCA 1 Report — Biswajit Thakur (1BY23CS043)</title>
 <style>
   @page {{
     size: A4 portrait;
@@ -474,7 +474,7 @@ def render_html(toc_pages):
       <div class="degree">BACHELOR OF ENGINEERING<br/>in<br/>COMPUTER SCIENCE AND ENGINEERING</div>
       <div style="margin-top:14px;font-size:10.5pt;">Submitted by</div>
       <div class="author-row">
-        <span>Abhinav Ashish</span>
+        <span>Biswajit Thakur</span>
         <span style="font-family:Consolas,monospace;">1BY23CS043</span>
       </div>
 
@@ -527,7 +527,7 @@ def render_html(toc_pages):
     </thead>
     <tbody>
       <tr style="height:64px;">
-        <td><strong>Abhinav Ashish</strong></td>
+        <td><strong>Biswajit Thakur</strong></td>
         <td style="font-family:Consolas,monospace;font-size:8.9pt;"><strong>1BY23CS043</strong></td>
         <td></td><td></td><td></td><td></td><td></td><td></td><td></td>
       </tr>
@@ -544,7 +544,7 @@ def render_html(toc_pages):
   <div style="display:flex;justify-content:space-between;margin-top:90px;padding:0 16px;font-size:10.5pt;">
     <div style="text-align:center;">
       <div style="border-top:1px solid #334155;width:180px;padding-top:6px;">Student Signature</div>
-      <div class="small">Abhinav Ashish (1BY23CS043)</div>
+      <div class="small">Biswajit Thakur (1BY23CS043)</div>
     </div>
     <div style="text-align:center;">
       <div style="border-top:1px solid #334155;width:180px;padding-top:6px;">Faculty Evaluator</div>

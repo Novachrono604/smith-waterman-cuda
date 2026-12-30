@@ -3,7 +3,7 @@
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Novachrono604/smith-waterman-cuda/blob/main/Smith_Waterman_CUDA_Colab.ipynb)
 
 **BMS Institute of Technology and Management — Parallel Computing (BCS702) CCA 1**  
-**Author:** Abhinav Ashish (`1BY23CS043`)  
+**Author:** Biswajit Thakur (`1BY23CS043`)  
 **Guide:** Dr. Mohammed Khurram J
 
 ## Overview

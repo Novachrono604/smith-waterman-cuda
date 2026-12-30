@@ -49,7 +49,7 @@ nb = {
             """# Smith-Waterman DNA Sequence Alignment on CUDA (Google Colab T4)
 
 **BMS Institute of Technology and Management — Parallel Computing (BCS702) CCA 1**  
-**Author:** Abhinav Ashish (`1BY23CS043`)  
+**Author:** Biswajit Thakur (`1BY23CS043`)  
 **Guide:** Dr. Mohammed Khurram J
 
 ### Before Running
